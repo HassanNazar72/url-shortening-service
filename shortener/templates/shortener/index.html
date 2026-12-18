@@ -1,0 +1,102 @@
+{% extends 'shortener/base.html' %}
+
+{% block content %}
+  <h1>Shorten a link</h1>
+  <p class="subtitle">Paste a long link and get a short one.</p>
+
+  <form method="post" class="card">
+    {% csrf_token %}
+    <label for="{{ form.original_url.id_for_label }}">{{ form.original_url.label }}</label>
+    <div class="row">
+      {{ form.original_url }}
+      <button type="submit">Shorten</button>
+    </div>
+    {{ form.original_url.errors }}
+  </form>
+
+  {% if new_link %}
+    {% url 'shortener:follow' new_link.short_code as short_path %}
+    <div class="card result">
+      <p>Your short link is ready:</p>
+      <div class="row">
+        <a id="short-link" href="{{ short_path }}" target="_blank">{{ request.scheme }}://{{ request.get_host }}{{ short_path }}</a>
+        <button type="button" class="secondary" id="copy-btn">Copy</button>
+      </div>
+    </div>
+  {% endif %}
+
+  <section class="card">
+    <h2>Recent links</h2>
+    {% if recent_links %}
+      <table>
+        <thead>
+          <tr>
+            <th>Short link</th>
+            <th>Original URL</th>
+            <th class="num">Clicks</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for link in recent_links %}
+            <tr>
+              <td><a href="{% url 'shortener:follow' link.short_code %}" target="_blank">{{ link.short_code }}</a></td>
+              <td class="original" title="{{ link.original_url }}">{{ link.original_url }}</td>
+              <td class="num">{{ link.clicks }}</td>
+              <td class="row-actions">
+                <button type="button" class="secondary small js-edit"
+                        data-api="{% url 'shortener:api_short_url' link.short_code %}"
+                        data-url="{{ link.original_url }}">Edit</button>
+                <button type="button" class="danger small js-delete"
+                        data-api="{% url 'shortener:api_short_url' link.short_code %}"
+                        data-code="{{ link.short_code }}">Delete</button>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="empty">No links yet. Shorten your first one above.</p>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    var copyBtn = document.getElementById('copy-btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function () {
+        navigator.clipboard.writeText(document.getElementById('short-link').textContent).then(function () {
+          copyBtn.textContent = 'Copied!';
+          setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1500);
+        });
+      });
+    }
+
+    // Edit and Delete call the JSON API (PUT / DELETE /shorten/<code>), then reload the list.
+    document.querySelectorAll('.js-edit').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var newUrl = prompt('New destination URL:', btn.dataset.url);
+        if (newUrl === null || newUrl.trim() === '' || newUrl === btn.dataset.url) return;
+        fetch(btn.dataset.api, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: newUrl.trim() })
+        }).then(function (res) {
+          if (res.ok) return window.location.assign('{% url "shortener:index" %}');
+          return res.json().then(function (data) { alert(data.error || 'Update failed.'); });
+        });
+      });
+    });
+
+    document.querySelectorAll('.js-delete').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!confirm('Delete short link ' + btn.dataset.code + '? This cannot be undone.')) return;
+        fetch(btn.dataset.api, { method: 'DELETE' }).then(function (res) {
+          if (res.status === 204 || res.status === 404) return window.location.assign('{% url "shortener:index" %}');
+          alert('Delete failed.');
+        });
+      });
+    });
+  </script>
+{% endblock %}
